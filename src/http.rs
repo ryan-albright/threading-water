@@ -98,7 +98,14 @@ pub fn handle_connection(mut stream: TcpStream) {
                         page_or_500("HTTP/1.1 405 METHOD NOT ALLOWED", "pages/405.html");
                     write_response(&mut stream, status_line, body);
                 }
-                ParseError::Io(_) => {}
+                ParseError::Io(e) => match e.kind() {
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => {
+                        let (status_line, body) =
+                            page_or_500("HTTP/1.1 408 REQUEST TIMEOUT", "pages/408.html");
+                        write_response(&mut stream, status_line, body);
+                    }
+                    _ => {}
+                },
                 _ => {
                     let (status_line, body) =
                         page_or_500("HTTP/1.1 400 BAD REQUEST", "pages/400.html");

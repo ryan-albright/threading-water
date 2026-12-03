@@ -249,6 +249,51 @@ response_tests! {
     "POST /echo HTTP/1.1\r\nContent-Length: 2000000\r\n\r\n",
     "HTTP/1.1 400 BAD REQUEST",
     "<p>Sorry, I can't read your request.</p>",
+
+    empty_request_returns_400_page,
+    "\r\n\r\n",
+    "HTTP/1.1 400 BAD REQUEST",
+    "<p>Sorry, I can't read your request.</p>",
+}
+
+#[test]
+fn oversized_request_returns_400_page() {
+    let server_process = start_server();
+
+    let big_value = "d".repeat(10 * 1024);
+    let request = format!("GET /{big_value}");
+
+    let connection = server_process.send(&request);
+    let response = server_process.read(connection);
+
+    assert!(
+        response.starts_with("HTTP/1.1 400 BAD REQUEST"),
+        "{response}"
+    );
+    assert!(
+        response.contains("<p>Sorry, I can't read your request.</p>"),
+        "{response}"
+    );
+}
+
+#[test]
+fn missing_blank_line_returns_408_page() {
+    let server_process = start_server();
+
+    let request = "GET / HTTP/1.1\r\n".to_string();
+
+    let connection = server_process.send(&request);
+    let response = server_process.read(connection);
+
+    assert!(
+        response.starts_with("HTTP/1.1 408 REQUEST TIMEOUT"),
+        "{response}"
+    );
+
+    assert!(
+        response.contains("<p>Sorry, I did not receive your request in time.</p>"),
+        "{response}"
+    );
 }
 
 #[test]

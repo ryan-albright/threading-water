@@ -91,7 +91,9 @@ truth for everything else.
   request line and headers share one `MAX_LINE` (8 KiB) budget, via `take`, and
   the body is capped by `MAX_BODY` (1 MiB). `handle_connection` sets a 1 s read
   timeout. `ParseError::UnknownMethod` answers 405, the other parse errors and a
-  bad `Content-Length` answer 400, and `ParseError::Io` sends no response because
+  bad `Content-Length` answer 400. `ParseError::Io` answers 408 when
+  `kind()` is `WouldBlock` or `TimedOut` (the client stalled, e.g. a request
+  line with no blank line after it) and sends nothing for any other kind, since
   the client is probably gone. `page_or_500` turns an unreadable page file into a
   500, so a missing page never panics a worker. Only GET and POST exist
   (`Method`), and `POST /echo` returns the body as-is.
@@ -110,7 +112,14 @@ Deliberate, not bugs to fix unprompted:
 - `http.rs` has no unit tests. The routes are covered only by the few
   integration tests (`/`, a 404, `/echo`), not 400, 405, 500 or the size limits.
 - A client that sends less body than its `Content-Length` promised gets a 500
-  from `handle_connection`. A 408 would fit better but needs `pages/408.html`.
+  from `handle_connection`. A 408 would fit better now that `pages/408.html`
+  exists; it needs the same `WouldBlock`/`TimedOut` check as the header path.
+- The 400 for a bad or oversized `Content-Length` does not call
+  `shutdown(Write)` the way the parse-error 400 does. A client that is still
+  uploading a large body can get a connection reset instead of the response,
+  because closing a socket with unread data sends an RST. The tests send no
+  body, so they cannot show it. The parse-error 400 only narrows this: it
+  does not drain the read side either (a lingering close would).
 - Responses carry no `Content-Type`, and `write_response` is where it would go.
 - `tests/server.rs` covers `q` on stdin but not SIGINT or SIGTERM. Check those by
   hand: `cargo run`, then `curl localhost:7878/sleep &`, then press Ctrl-C.
