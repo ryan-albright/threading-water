@@ -1,6 +1,7 @@
 mod error;
 mod http;
 mod pool;
+mod store;
 mod worker;
 
 pub use error::PoolFailure;
