@@ -1,6 +1,7 @@
 mod error;
 mod http;
 mod pool;
+mod rng;
 mod store;
 mod worker;
 
