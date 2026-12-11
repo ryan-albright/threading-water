@@ -8,7 +8,7 @@ use std::{
 
 use crate::{
     error::PoolFailure,
-    worker::{Worker, err_to_string, Job},
+    worker::{Job, Worker, err_to_string},
 };
 
 pub struct ThreadPool {
