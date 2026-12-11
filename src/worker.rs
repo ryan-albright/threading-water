@@ -6,12 +6,12 @@ use std::{
     thread,
 };
 
-use crate::pool::Job;
-
 pub(crate) struct Worker {
     pub(crate) id: usize,
     pub(crate) thread: thread::JoinHandle<()>,
 }
+
+pub(crate) type Job = Box<dyn FnOnce() + Send + 'static>;
 
 struct DoneGuard {
     id: usize,

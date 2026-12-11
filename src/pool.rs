@@ -8,7 +8,7 @@ use std::{
 
 use crate::{
     error::PoolFailure,
-    worker::{Worker, err_to_string},
+    worker::{Worker, err_to_string, Job},
 };
 
 pub struct ThreadPool {
@@ -21,8 +21,6 @@ pub struct ShutdownReport {
     pub panicked_workers: Vec<(usize, String)>,
     pub timed_out_workers: Vec<usize>,
 }
-
-pub(crate) type Job = Box<dyn FnOnce() + Send + 'static>;
 
 impl ThreadPool {
     /// Create a new ThreadPool
