@@ -1,9 +1,9 @@
-struct XorShift64 {
-    state: u64,
+pub(crate) struct XorShift64 {
+    pub(crate) state: u64,
 }
 
 impl XorShift64 {
-    fn new(seed: u64) -> XorShift64 {
+    pub fn new(seed: u64) -> XorShift64 {
         Self {
             state: if seed == 0 { 0x9E3779B97F4A7C15 } else { seed },
         }
@@ -18,7 +18,7 @@ impl XorShift64 {
         x.wrapping_mul(0x2545F4914F6CED1D)
     }
 
-    fn below(&mut self, n: u64) -> u64 {
+    pub fn below(&mut self, n: u64) -> u64 {
         let s = self.next();
         s % n
     }
@@ -45,12 +45,6 @@ mod tests {
         assert_eq!(possible_values.len(), n.try_into().unwrap());
     }
 
-    #[test]
-    fn xorshift_is_deterministic() {
-        assert_eq!(sequence(1, 10), sequence(1, 10));
-        assert_ne!(sequence(1, 10), sequence(2, 10));
-    }
-
     fn sequence(seed: u64, length: usize) -> Vec<u64> {
         let mut rng = XorShift64::new(seed);
 
@@ -59,5 +53,11 @@ mod tests {
             results.push(rng.next());
         }
         results
+    }
+
+    #[test]
+    fn xorshift_is_deterministic() {
+        assert_eq!(sequence(1, 10), sequence(1, 10));
+        assert_ne!(sequence(1, 10), sequence(2, 10));
     }
 }

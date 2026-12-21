@@ -1,5 +1,6 @@
 use std::{self, collections::HashMap};
 
+#[derive(Clone, Debug)]
 enum Operation {
     Get { key: String },
     Put { key: String, value: Vec<u8> },
@@ -29,6 +30,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rng::XorShift64;
 
     #[test]
     fn basic_store_operations() {
@@ -62,6 +64,51 @@ mod tests {
             store.apply(Operation::Delete { key: key.clone() }),
             Some(val_2)
         );
-        assert!(store.apply(Operation::Delete { key: key }).is_none());
+        assert!(store.apply(Operation::Delete { key }).is_none());
+    }
+
+    fn generate_operation(rng: &mut XorShift64) -> Operation {
+        let keys = [String::from("a"), String::from("b"), String::from("c")];
+        let values = [b"".to_vec(), b"shiny".to_vec(), b"object".to_vec()];
+
+        let key = keys[rng.below(3) as usize].clone();
+        let value = values[rng.below(3) as usize].clone();
+        let state = rng.below(3);
+        match state {
+            0 => Operation::Get { key },
+            1 => Operation::Delete { key },
+            2 => Operation::Put {
+                key,
+                value,
+            },
+            _ => {
+                panic!("Uknown state generated: {}.", state)
+            }
+        }
+    }
+
+    #[test]
+    fn operation_sequence_valid() {
+        let mut store = Store::new();
+        let mut true_store = HashMap::<String, Vec<u8>>::new();
+        // todo: loop over other seeds
+        let mut rng = XorShift64::new(47);
+
+        for _ in 0..1000 {
+            let random_operation = generate_operation(&mut rng);
+            let val = store.apply(random_operation.clone());
+            let true_val = match random_operation {
+                Operation::Delete { key } => {
+                    true_store.remove(&key)
+                }
+                Operation::Get { key } => {
+                    true_store.get(&key).cloned()
+                }
+                Operation::Put { key, value } => {
+                    true_store.insert(key, value)
+                }
+            };
+            assert_eq!(val, true_val, "");
+        }
     }
 }
