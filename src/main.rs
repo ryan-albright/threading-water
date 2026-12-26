@@ -5,11 +5,12 @@ use std::{
     net::TcpListener,
     process,
     sync::atomic::{AtomicBool, Ordering},
+    sync::{Arc, Mutex},
     thread::{self, sleep},
     time::Duration,
 };
 
-use server::{ThreadPool, handle_connection};
+use server::{Store, ThreadPool, handle_connection};
 
 static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
 
@@ -104,10 +105,13 @@ fn main() {
         SHUTDOWN_REQUESTED.store(true, Ordering::Relaxed);
     });
 
+    let store = Arc::new(Mutex::new(Store::new()));
+
     while !SHUTDOWN_REQUESTED.load(Ordering::Relaxed) {
+        let store_clone = store.clone();
         match listener.accept() {
             Ok((socket, _)) => {
-                if let Err(e) = pool.execute(|| handle_connection(socket)) {
+                if let Err(e) = pool.execute(|| handle_connection(socket, store_clone)) {
                     eprintln!("Failed to execute {e}");
                     break;
                 }

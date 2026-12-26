@@ -4,9 +4,11 @@ use std::{
     io::{self, BufReader, prelude::*},
     net::TcpStream,
     str::FromStr,
-    thread,
+    sync::{Arc, Mutex},
     time::Duration,
 };
+
+use crate::store::{Operation, Store};
 
 const MAX_LINE: u64 = 8 * 1024;
 const MAX_BODY: u64 = 1024 * 1024;
@@ -66,7 +68,8 @@ struct Request {
 #[derive(Debug)]
 enum Method {
     Get,
-    Post,
+    Put,
+    Delete,
 }
 
 impl FromStr for Method {
@@ -75,13 +78,14 @@ impl FromStr for Method {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "GET" => Ok(Method::Get),
-            "POST" => Ok(Method::Post),
+            "PUT" => Ok(Method::Put),
+            "DELETE" => Ok(Method::Delete),
             _ => Err(ParseError::UnknownMethod),
         }
     }
 }
 
-pub fn handle_connection(mut stream: TcpStream) {
+pub fn handle_connection(mut stream: TcpStream, store: Arc<Mutex<Store>>) {
     if let Err(e) = stream.set_read_timeout(Some(Duration::from_secs(1))) {
         eprintln!("Failed to set read timeout: {e}")
     }
@@ -127,39 +131,59 @@ pub fn handle_connection(mut stream: TcpStream) {
         }
     };
 
-    let mut body = Vec::with_capacity(content_length as usize);
+    let mut request_body = Vec::with_capacity(content_length as usize);
 
     let read_result = buf_reader
         .by_ref()
         .take(content_length)
-        .read_to_end(&mut body);
+        .read_to_end(&mut request_body);
 
     // A WouldBlock/TimedOut error here means the client sent less than it
     // promised, which is the client's fault: a 408 Request Timeout fits better
     // than a 500. Needs a 408.html first.
     if read_result.is_err() {
-        let (status_line, body) =
+        let (status_line, response_body) =
             page_or_500("HTTP/1.1 500 Internal Server Error", "pages/500.html");
-        write_response(&mut stream, status_line, body);
+        write_response(&mut stream, status_line, response_body);
         return;
     }
 
-    let (status_line, body) = match (request.method, request.path.as_str()) {
-        (Method::Get, "/") => page_or_500("HTTP/1.1 200 OK", "pages/hello.html"),
-        (Method::Get, "/sleep") => {
-            thread::sleep(Duration::from_secs(5));
-            page_or_500("HTTP/1.1 200 OK", "pages/hello.html")
+    let key = match request.path.strip_prefix("/kv/") {
+        Some(s) => s.to_string(),
+        None => {
+            eprintln!("No key provided");
+            let (status_line, response_body) =
+                page_or_500("HTTP/1.1 400 BAD REQUEST", "pages/400.html");
+            write_response(&mut stream, status_line, response_body);
+            return;
         }
-        (Method::Get, _) => page_or_500("HTTP/1.1 404 NOT FOUND", "pages/404.html"),
-        (Method::Post, "/") => page_or_500("HTTP/1.1 200 OK", "pages/hello.html"),
-        (Method::Post, "/sleep") => {
-            page_or_500("HTTP/1.1 405 METHOD NOT ALLOWED", "pages/405.html")
-        }
-        (Method::Post, "/echo") => ("HTTP/1.1 200 OK", body),
-        (Method::Post, _) => page_or_500("HTTP/1.1 404 NOT FOUND", "pages/404.html"),
     };
 
-    write_response(&mut stream, status_line, body);
+    let (status_line, response_body) = {
+        let mut locked_store = store.lock().expect("Store mutex should not be poisoned");
+
+        match request.method {
+            Method::Get => match locked_store.apply(Operation::Get { key }) {
+                Some(new_val) => ("HTTP/1.1 200 OK", new_val),
+                None => ("HTTP/1.1 404 NOT FOUND", Vec::new()),
+            },
+            Method::Put => {
+                match locked_store.apply(Operation::Put {
+                    key,
+                    value: request_body,
+                }) {
+                    Some(old_val) => ("HTTP/1.1 200 OK", old_val),
+                    None => ("HTTP/1.1 201 CREATED", Vec::new()),
+                }
+            }
+            Method::Delete => match locked_store.apply(Operation::Delete { key }) {
+                Some(new_val) => ("HTTP/1.1 200 OK", new_val),
+                None => ("HTTP/1.1 404 NOT FOUND", Vec::new()),
+            },
+        }
+    };
+
+    write_response(&mut stream, status_line, response_body);
 }
 
 fn parse_request(
