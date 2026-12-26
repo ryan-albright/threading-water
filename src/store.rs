@@ -1,24 +1,24 @@
 use std::{self, collections::HashMap};
 
 #[derive(Clone, Debug)]
-enum Operation {
+pub enum Operation {
     Get { key: String },
     Put { key: String, value: Vec<u8> },
     Delete { key: String },
 }
 
-struct Store {
+pub struct Store {
     data: HashMap<String, Vec<u8>>,
 }
 
 impl Store {
-    fn new() -> Store {
+    pub fn new() -> Store {
         Store {
             data: HashMap::new(),
         }
     }
 
-    fn apply(&mut self, op: Operation) -> Option<Vec<u8>> {
+    pub fn apply(&mut self, op: Operation) -> Option<Vec<u8>> {
         match op {
             Operation::Get { key } => self.data.get(&key).cloned(),
             Operation::Put { key, value } => self.data.insert(key, value),
@@ -77,10 +77,7 @@ mod tests {
         match state {
             0 => Operation::Get { key },
             1 => Operation::Delete { key },
-            2 => Operation::Put {
-                key,
-                value,
-            },
+            2 => Operation::Put { key, value },
             _ => {
                 panic!("Uknown state generated: {}.", state)
             }
@@ -98,16 +95,11 @@ mod tests {
             let random_operation = generate_operation(&mut rng);
             let val = store.apply(random_operation.clone());
             let true_val = match random_operation {
-                Operation::Delete { key } => {
-                    true_store.remove(&key)
-                }
-                Operation::Get { key } => {
-                    true_store.get(&key).cloned()
-                }
-                Operation::Put { key, value } => {
-                    true_store.insert(key, value)
-                }
+                Operation::Delete { key } => true_store.remove(&key),
+                Operation::Get { key } => true_store.get(&key).cloned(),
+                Operation::Put { key, value } => true_store.insert(key, value),
             };
+            // todo: improve error messaging
             assert_eq!(val, true_val, "");
         }
     }
