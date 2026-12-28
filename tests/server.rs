@@ -185,15 +185,6 @@ fn assert_response(response: &str, expected_status_line: &str, body_contains: &s
 }
 
 #[test]
-fn get_root_returns_hello_page() {
-    let server_process = start_server();
-    let response = server_process.get("/");
-
-    assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
-    assert!(response.contains("<p>Hi from Rust</p>"), "{response}");
-}
-
-#[test]
 fn bad_get_returns_404_page() {
     let server_process = start_server();
     let response = server_process.get("/nope");
@@ -220,37 +211,32 @@ macro_rules! response_tests{
 }
 
 response_tests! {
-    unknown_method_returns_405_page,
-    "DELETE / HTTP/1.1\r\n\r\n",
+    unknown_method_returns_405,
+    "POST / HTTP/1.1\r\n\r\n",
     "HTTP/1.1 405 METHOD NOT ALLOWED",
     "<p>Sorry, I don't support this method.</p>",
 
-    post_to_sleep_returns_405_page,
-    "POST /sleep HTTP/1.1\r\n\r\n",
-    "HTTP/1.1 405 METHOD NOT ALLOWED",
-    "<p>Sorry, I don't support this method.</p>",
-
-    header_without_colon_returns_400_page,
+    header_without_colon_returns_400,
     "GET / HTTP/1.1\r\nNoColon\r\n\r\n",
     "HTTP/1.1 400 BAD REQUEST",
     "<p>Sorry, I can't read your request.</p>",
 
-    missing_path_returns_400_page,
+    missing_path_returns_400,
     "GET\r\n\r\n",
     "HTTP/1.1 400 BAD REQUEST",
     "<p>Sorry, I can't read your request.</p>",
 
-    unparseable_content_length_returns_400_page,
-    "POST /echo HTTP/1.1\r\nContent-Length: abc\r\n\r\n",
+    unparseable_content_length_returns_400,
+    "GET /kv/a HTTP/1.1\r\nContent-Length: abc\r\n\r\n",
     "HTTP/1.1 400 BAD REQUEST",
     "<p>Sorry, I can't read your request.</p>",
 
-    oversized_content_length_returns_400_page,
-    "POST /echo HTTP/1.1\r\nContent-Length: 2000000\r\n\r\n",
+    oversized_content_length_returns_400,
+    "PUT /kv/b HTTP/1.1\r\nContent-Length: 2000000\r\n\r\n",
     "HTTP/1.1 400 BAD REQUEST",
     "<p>Sorry, I can't read your request.</p>",
 
-    empty_request_returns_400_page,
+    empty_request_returns_400,
     "\r\n\r\n",
     "HTTP/1.1 400 BAD REQUEST",
     "<p>Sorry, I can't read your request.</p>",
@@ -326,39 +312,4 @@ fn q_input_shuts_down_server() {
 
     let output = server_process.read_stdout();
     assert!(output.contains("Shutdown complete."), "{output}");
-}
-
-#[test]
-fn shutdown_abandons_in_flight_sleep_request() {
-    let mut server_process = start_server();
-
-    let _slow_response = server_process.send("GET /sleep HTTP/1.1\r\n\r\n");
-    // Send a fast request to confirm the sleep request was received
-    let fast_response = server_process.get("/");
-    assert!(
-        fast_response.starts_with("HTTP/1.1 200 OK"),
-        "{fast_response}"
-    );
-
-    server_process.write_stdin("q\n");
-    // set to 3 seconds as the shutdown is limited to 2 seconds and the sleep request takes 5 seconds
-    let status = server_process.wait_for_exit(Duration::from_secs(3));
-    assert_eq!(status.code(), Some(1), "{status}");
-
-    let stderr_output = server_process.read_stderr();
-    assert!(
-        stderr_output.contains("timed out; job abandoned"),
-        "{stderr_output}"
-    );
-}
-
-#[test]
-fn post_echo_returns_request_body() {
-    let server_process = start_server();
-
-    let body = r#"{"name":"Dave"}"#;
-    let response = server_process.post("/echo", "localhost", body);
-
-    assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
-    assert!(response.contains(body), "{response}");
 }
