@@ -151,13 +151,19 @@ pub fn handle_connection(mut stream: TcpStream, store: Arc<Mutex<Store>>) {
     let key = match request.path.strip_prefix("/kv/") {
         Some(s) => s.to_string(),
         None => {
-            eprintln!("No key provided");
             let (status_line, response_body) =
-                page_or_500("HTTP/1.1 400 BAD REQUEST", "pages/400.html");
+                page_or_500("HTTP/1.1 404 NOT FOUND", "pages/404.html");
             write_response(&mut stream, status_line, response_body);
             return;
         }
     };
+
+    if key.is_empty() {
+        let (status_line, response_body) =
+            page_or_500("HTTP/1.1 400 BAD REQUEST", "pages/400.html");
+        write_response(&mut stream, status_line, response_body);
+        return;
+    }
 
     let (status_line, response_body) = {
         let mut locked_store = store.lock().expect("Store mutex should not be poisoned");
