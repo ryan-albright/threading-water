@@ -86,13 +86,26 @@ fn parse_listening_line(input: &str) -> SocketAddr {
         .unwrap_or_else(|_| panic!("Failed to parse {input:?}"))
 }
 
+fn build_request(method: &str, key: &str, value: Option<Vec<u8>>) -> Vec<u8> {
+    let body = value.unwrap_or_default();
+    let head = format!(
+        "{method} /kv/{key} HTTP/1.1\r\n\
+        Content-Length: {}\r\n\
+        \r\n\
+        ",
+        body.len()
+    );
+
+    [head.into_bytes(), body].concat()
+}
+
 impl ServerProcess {
-    fn send(&self, request: &str) -> TcpStream {
+    fn send(&self, request: impl AsRef<[u8]>) -> TcpStream {
         let mut connection = TcpStream::connect(self.address)
             .unwrap_or_else(|e| panic!("Server should accept connection at {}: {e}", self.address));
 
         connection
-            .write_all(request.as_bytes())
+            .write_all(request.as_ref())
             .expect("Should write request to server");
 
         connection
@@ -107,31 +120,9 @@ impl ServerProcess {
         response
     }
 
-    fn get(&self, path: &str) -> String {
-        let request = format!("GET {path} HTTP/1.1\r\n\r\n");
-        // let request = format!(
-        //         "GET {path} HTTP/1.1\r\n\
-        //         Host: {host}\r\n\
-        //         Accept: text/html\r\n\
-        //         Connection: close\r\n\
-        //         \r\n"
-        //     );
-        let connection = self.send(&request);
-        self.read(connection)
-    }
-
-    fn post(&self, path: &str, host: &str, body: &str) -> String {
-        let request = format!(
-            "POST {path} HTTP/1.1\r\n\
-            Host: {host}\r\n\
-            Content-Type: application/json\r\n\
-            Content-Length: {}\r\n\
-            \r\n\
-            {}",
-            body.len(),
-            body
-        );
-        let connection = self.send(&request);
+    fn execute(&self, method: &str, key: &str, value: Option<Vec<u8>>) -> String {
+        let request = build_request(method, key, value);
+        let connection = self.send(request);
         self.read(connection)
     }
 
@@ -187,7 +178,11 @@ fn assert_response(response: &str, expected_status_line: &str, body_contains: &s
 #[test]
 fn bad_get_returns_404_page() {
     let server_process = start_server();
-    let response = server_process.get("/nope");
+    let request = "GET /a HTTP/1.1\r\nContent-Length: 0\r\n\r\n"
+        .to_string()
+        .into_bytes();
+    let connection = server_process.send(request);
+    let response = server_process.read(connection);
 
     assert!(response.starts_with("HTTP/1.1 404 NOT FOUND"), "{response}");
     assert!(
@@ -212,7 +207,7 @@ macro_rules! response_tests{
 
 response_tests! {
     unknown_method_returns_405,
-    "POST / HTTP/1.1\r\n\r\n",
+    build_request("POST", "a", Some(b"hello world!".to_vec())),
     "HTTP/1.1 405 METHOD NOT ALLOWED",
     "<p>Sorry, I don't support this method.</p>",
 
@@ -247,9 +242,9 @@ fn oversized_request_returns_400_page() {
     let server_process = start_server();
 
     let big_value = "d".repeat(10 * 1024);
-    let request = format!("GET /{big_value}");
+    let request = build_request("GET", &big_value, None);
 
-    let connection = server_process.send(&request);
+    let connection = server_process.send(request);
     let response = server_process.read(connection);
 
     assert!(
@@ -266,9 +261,9 @@ fn oversized_request_returns_400_page() {
 fn missing_blank_line_returns_408_page() {
     let server_process = start_server();
 
-    let request = "GET / HTTP/1.1\r\n".to_string();
+    let request = "GET / HTTP/1.1\r\n".to_string().into_bytes();
 
-    let connection = server_process.send(&request);
+    let connection = server_process.send(request);
     let response = server_process.read(connection);
 
     assert!(
@@ -287,9 +282,9 @@ fn oversized_header_returns_400_page() {
     let server_process = start_server();
 
     let big_value = "d".repeat(10 * 1024);
-    let request = format!("GET / HTTP/1.1\r\nX-Big: {big_value}\r\n\r\n");
+    let request = format!("GET / HTTP/1.1\r\nX-Big: {big_value}\r\n\r\n").into_bytes();
 
-    let connection = server_process.send(&request);
+    let connection = server_process.send(request);
     let response = server_process.read(connection);
 
     assert!(
