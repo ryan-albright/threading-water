@@ -170,7 +170,7 @@ pub fn handle_connection(mut stream: TcpStream, store: Arc<Mutex<Store>>) {
 
         match request.method {
             Method::Get => match locked_store.apply(Operation::Get { key }) {
-                Some(new_val) => ("HTTP/1.1 200 OK", new_val),
+                Some(v) => ("HTTP/1.1 200 OK", v),
                 None => ("HTTP/1.1 404 NOT FOUND", Vec::new()),
             },
             Method::Put => {
@@ -178,12 +178,12 @@ pub fn handle_connection(mut stream: TcpStream, store: Arc<Mutex<Store>>) {
                     key,
                     value: request_body,
                 }) {
-                    Some(old_val) => ("HTTP/1.1 200 OK", old_val),
+                    Some(v) => ("HTTP/1.1 200 OK", v),
                     None => ("HTTP/1.1 201 CREATED", Vec::new()),
                 }
             }
             Method::Delete => match locked_store.apply(Operation::Delete { key }) {
-                Some(new_val) => ("HTTP/1.1 200 OK", new_val),
+                Some(v) => ("HTTP/1.1 200 OK", v),
                 None => ("HTTP/1.1 404 NOT FOUND", Vec::new()),
             },
         }

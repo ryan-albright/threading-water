@@ -1,10 +1,5 @@
 use std::{
-    io::{BufRead, BufReader, Read, Write},
-    net::{SocketAddr, TcpStream},
-    process::{self, Child, ChildStderr, ChildStdin, ChildStdout, ExitStatus, Stdio},
-    sync::mpsc::{self, RecvTimeoutError},
-    thread::{self, sleep},
-    time::{Duration, Instant},
+    io::{BufRead, BufReader, Read, Write}, net::{SocketAddr, TcpStream}, process::{self, Child, ChildStderr, ChildStdin, ChildStdout, ExitStatus, Stdio}, sync::mpsc::{self, RecvTimeoutError}, thread::{self, sleep}, time::{Duration, Instant}, vec,
 };
 
 struct ServerProcess {
@@ -97,6 +92,11 @@ fn build_request(method: &str, key: &str, value: Option<Vec<u8>>) -> Vec<u8> {
     );
 
     [head.into_bytes(), body].concat()
+}
+
+fn split_response(response: &[u8]) -> Option<(&[u8], &[u8])> {
+    let i = response.windows(4).position(|w| w == b"\r\n\r\n")?;
+    Some((&response[..i], &response[i + 4..]))
 }
 
 impl ServerProcess {
@@ -307,4 +307,40 @@ fn q_input_shuts_down_server() {
 
     let output = server_process.read_stdout();
     assert!(output.contains("Shutdown complete."), "{output}");
+}
+
+#[test]
+fn store_roundtrip() {
+    let server_process = start_server();
+
+    let key = "hello,";
+    let value = b" world!".to_vec();
+    
+    let put_response = server_process.execute("PUT", key, Some(value.clone()));
+    let put_response_bytes = put_response.into_bytes();
+    let (header, body) = split_response(&put_response_bytes).unwrap();
+
+    assert!(str::from_utf8(header).is_ok_and(|s| s.contains("HTTP/1.1 201 CREATED")));
+    assert_eq!(body, Vec::new());
+
+    let get_response = server_process.execute("GET", key, None);
+    let get_response_bytes = get_response.into_bytes();
+    let (header, body) = split_response(&get_response_bytes).unwrap();
+
+    assert!(str::from_utf8(header).is_ok_and(|s| s.contains("HTTP/1.1 200 OK")));
+    assert_eq!(body, value.clone());
+
+    let del_response = server_process.execute("DELETE", key, None);
+    let del_response_bytes = del_response.into_bytes();
+    let (header, body) = split_response(&del_response_bytes).unwrap();
+
+    assert!(str::from_utf8(header).is_ok_and(|s| s.contains("HTTP/1.1 200 OK")));
+    assert_eq!(body, value.clone());
+
+    let fail_get_response = server_process.execute("GET", key, None);
+    let fail_get_response_bytes = fail_get_response.into_bytes();
+    let (header, body) = split_response(&fail_get_response_bytes).unwrap();
+
+    assert!(str::from_utf8(header).is_ok_and(|s| s.contains("HTTP/1.1 404 NOT FOUND")));
+    assert_eq!(body, Vec::new());
 }
