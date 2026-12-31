@@ -319,24 +319,60 @@ fn store_roundtrip() {
     let put_response = server_process.execute("PUT", key, Some(value.clone()));
     let (header, body) = split_response(&put_response).unwrap();
 
-    assert!(str::from_utf8(header).is_ok_and(|s| s.contains("HTTP/1.1 201 CREATED")));
+    assert!(
+        str::from_utf8(header).is_ok_and(|s| s.contains("HTTP/1.1 201 CREATED")),
+        "{:?}",
+        String::from_utf8_lossy(header)
+    );
     assert_eq!(body, Vec::new());
 
     let get_response = server_process.execute("GET", key, None);
     let (header, body) = split_response(&get_response).unwrap();
 
-    assert!(str::from_utf8(header).is_ok_and(|s| s.contains("HTTP/1.1 200 OK")));
-    assert_eq!(body, value.clone());
+    assert!(
+        str::from_utf8(header).is_ok_and(|s| s.contains("HTTP/1.1 200 OK")),
+        "{:?}",
+        String::from_utf8_lossy(header)
+    );
+    assert_eq!(body, value.clone(), "{:?}", String::from_utf8_lossy(body));
+
+    let put_again_response = server_process.execute("PUT", key, Some(value.clone()));
+    let (header, body) = split_response(&put_again_response).unwrap();
+
+    assert!(
+        str::from_utf8(header).is_ok_and(|s| s.contains("HTTP/1.1 200 OK")),
+        "{:?}",
+        String::from_utf8_lossy(header)
+    );
+    assert_eq!(body, value.clone(), "{:?}", String::from_utf8_lossy(body));
 
     let del_response = server_process.execute("DELETE", key, None);
     let (header, body) = split_response(&del_response).unwrap();
 
-    assert!(str::from_utf8(header).is_ok_and(|s| s.contains("HTTP/1.1 200 OK")));
-    assert_eq!(body, value.clone());
+    assert!(
+        str::from_utf8(header).is_ok_and(|s| s.contains("HTTP/1.1 200 OK")),
+        "{:?}",
+        String::from_utf8_lossy(header)
+    );
+    assert_eq!(body, value, "{:?}", String::from_utf8_lossy(body));
 
-    let fail_get_response = server_process.execute("GET", key, None);
-    let (header, body) = split_response(&fail_get_response).unwrap();
+    let bad_get_response = server_process.execute("GET", key, None);
+    let (header, body) = split_response(&bad_get_response).unwrap();
 
-    assert!(str::from_utf8(header).is_ok_and(|s| s.contains("HTTP/1.1 404 NOT FOUND")));
+    assert!(
+        str::from_utf8(header).is_ok_and(|s| s.contains("HTTP/1.1 404 NOT FOUND")),
+        "{:?}",
+        String::from_utf8_lossy(header)
+    );
+    assert_eq!(body, Vec::new());
+
+    let bad_del_response = server_process.execute("DELETE", key, None);
+    let (header, body) = split_response(&bad_del_response).unwrap();
+
+    assert!(
+        str::from_utf8(header).is_ok_and(|s| s.contains("HTTP/1.1 404 NOT FOUND")),
+        "{:?}",
+        String::from_utf8_lossy(header)
+    );
     assert_eq!(body, Vec::new());
 }
