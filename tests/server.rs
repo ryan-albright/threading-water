@@ -1,5 +1,10 @@
 use std::{
-    io::{BufRead, BufReader, Read, Write}, net::{SocketAddr, TcpStream}, process::{self, Child, ChildStderr, ChildStdin, ChildStdout, ExitStatus, Stdio}, sync::mpsc::{self, RecvTimeoutError}, thread::{self, sleep}, time::{Duration, Instant}, vec,
+    io::{BufRead, BufReader, Read, Write},
+    net::{SocketAddr, TcpStream},
+    process::{self, Child, ChildStderr, ChildStdin, ChildStdout, ExitStatus, Stdio},
+    sync::mpsc::{self, RecvTimeoutError},
+    thread::{self, sleep},
+    time::{Duration, Instant},
 };
 
 struct ServerProcess {
@@ -111,16 +116,16 @@ impl ServerProcess {
         connection
     }
 
-    fn read(&self, mut connection: TcpStream) -> String {
-        let mut response = String::new();
+    fn read(&self, mut connection: TcpStream) -> Vec<u8> {
+        let mut response = Vec::new();
         connection
-            .read_to_string(&mut response)
+            .read_to_end(&mut response)
             .expect("Should read full response");
 
         response
     }
 
-    fn execute(&self, method: &str, key: &str, value: Option<Vec<u8>>) -> String {
+    fn execute(&self, method: &str, key: &str, value: Option<Vec<u8>>) -> Vec<u8> {
         let request = build_request(method, key, value);
         let connection = self.send(request);
         self.read(connection)
@@ -182,12 +187,13 @@ fn bad_get_returns_404_page() {
         .to_string()
         .into_bytes();
     let connection = server_process.send(request);
-    let response = server_process.read(connection);
+    let response_bytes = server_process.read(connection);
+    let response = String::from_utf8(response_bytes).unwrap();
 
-    assert!(response.starts_with("HTTP/1.1 404 NOT FOUND"), "{response}");
-    assert!(
-        response.contains("<p>Sorry, I don't know what you're asking for.</p>"),
-        "{response}"
+    assert_response(
+        &response,
+        "HTTP/1.1 404 NOT FOUND",
+        "<p>Sorry, I don't know what you're asking for.</p>",
     );
 }
 
@@ -198,7 +204,8 @@ macro_rules! response_tests{
             fn $name() {
                 let server_process = start_server();
                 let connection = server_process.send($request);
-                let response = server_process.read(connection);
+                let response_bytes = server_process.read(connection);
+                let response = String::from_utf8(response_bytes).unwrap();
                 assert_response(&response, $status_line, $body_snippet);
             }
         )*
@@ -245,15 +252,13 @@ fn oversized_request_returns_400_page() {
     let request = build_request("GET", &big_value, None);
 
     let connection = server_process.send(request);
-    let response = server_process.read(connection);
+    let response_bytes = server_process.read(connection);
+    let response = String::from_utf8(response_bytes).unwrap();
 
-    assert!(
-        response.starts_with("HTTP/1.1 400 BAD REQUEST"),
-        "{response}"
-    );
-    assert!(
-        response.contains("<p>Sorry, I can't read your request.</p>"),
-        "{response}"
+    assert_response(
+        &response,
+        "HTTP/1.1 400 BAD REQUEST",
+        "<p>Sorry, I can't read your request.</p>",
     );
 }
 
@@ -264,16 +269,13 @@ fn missing_blank_line_returns_408_page() {
     let request = "GET / HTTP/1.1\r\n".to_string().into_bytes();
 
     let connection = server_process.send(request);
-    let response = server_process.read(connection);
+    let response_bytes = server_process.read(connection);
+    let response = String::from_utf8(response_bytes).unwrap();
 
-    assert!(
-        response.starts_with("HTTP/1.1 408 REQUEST TIMEOUT"),
-        "{response}"
-    );
-
-    assert!(
-        response.contains("<p>Sorry, I did not receive your request in time.</p>"),
-        "{response}"
+    assert_response(
+        &response,
+        "HTTP/1.1 408 REQUEST TIMEOUT",
+        "<p>Sorry, I did not receive your request in time.</p>",
     );
 }
 
@@ -285,15 +287,13 @@ fn oversized_header_returns_400_page() {
     let request = format!("GET / HTTP/1.1\r\nX-Big: {big_value}\r\n\r\n").into_bytes();
 
     let connection = server_process.send(request);
-    let response = server_process.read(connection);
+    let response_bytes = server_process.read(connection);
+    let response = String::from_utf8(response_bytes).unwrap();
 
-    assert!(
-        response.starts_with("HTTP/1.1 400 BAD REQUEST"),
-        "{response}"
-    );
-    assert!(
-        response.contains("<p>Sorry, I can't read your request.</p>"),
-        "{response}"
+    assert_response(
+        &response,
+        "HTTP/1.1 400 BAD REQUEST",
+        "<p>Sorry, I can't read your request.</p>",
     );
 }
 
@@ -315,31 +315,27 @@ fn store_roundtrip() {
 
     let key = "hello,";
     let value = b" world!".to_vec();
-    
+
     let put_response = server_process.execute("PUT", key, Some(value.clone()));
-    let put_response_bytes = put_response.into_bytes();
-    let (header, body) = split_response(&put_response_bytes).unwrap();
+    let (header, body) = split_response(&put_response).unwrap();
 
     assert!(str::from_utf8(header).is_ok_and(|s| s.contains("HTTP/1.1 201 CREATED")));
     assert_eq!(body, Vec::new());
 
     let get_response = server_process.execute("GET", key, None);
-    let get_response_bytes = get_response.into_bytes();
-    let (header, body) = split_response(&get_response_bytes).unwrap();
+    let (header, body) = split_response(&get_response).unwrap();
 
     assert!(str::from_utf8(header).is_ok_and(|s| s.contains("HTTP/1.1 200 OK")));
     assert_eq!(body, value.clone());
 
     let del_response = server_process.execute("DELETE", key, None);
-    let del_response_bytes = del_response.into_bytes();
-    let (header, body) = split_response(&del_response_bytes).unwrap();
+    let (header, body) = split_response(&del_response).unwrap();
 
     assert!(str::from_utf8(header).is_ok_and(|s| s.contains("HTTP/1.1 200 OK")));
     assert_eq!(body, value.clone());
 
     let fail_get_response = server_process.execute("GET", key, None);
-    let fail_get_response_bytes = fail_get_response.into_bytes();
-    let (header, body) = split_response(&fail_get_response_bytes).unwrap();
+    let (header, body) = split_response(&fail_get_response).unwrap();
 
     assert!(str::from_utf8(header).is_ok_and(|s| s.contains("HTTP/1.1 404 NOT FOUND")));
     assert_eq!(body, Vec::new());
